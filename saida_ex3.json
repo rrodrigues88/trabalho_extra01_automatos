@@ -1,0 +1,32 @@
+{
+  "states": [
+    "d_sink",
+    "s0",
+    "s1",
+    "s2"
+  ],
+  "alphabet": [
+    "a",
+    "b"
+  ],
+  "transitions": {
+    "(s0,a)": [
+      "s1"
+    ],
+    "(s1,a)": [
+      "s1"
+    ],
+    "(s1,b)": [
+      "s2"
+    ],
+    "(s0,b)": "d_sink",
+    "(s2,a)": "d_sink",
+    "(s2,b)": "d_sink",
+    "(d_sink,a)": "d_sink",
+    "(d_sink,b)": "d_sink"
+  },
+  "start": "s0",
+  "finals": [
+    "s2"
+  ]
+}
