@@ -1,115 +1,173 @@
-# trabalho_extra01.py
-# Leitura e processamento automático de 4 exemplos JSON do Trabalho Extra 01
+# ===============================================================
+# Trabalho Extra 01 – Linguagens Formais e Autômatos (UFC Crateús)
+# Autores: Rodolfo Rodrigues - 
+# Professor: Rafael Martins Barros
+#
+# Objetivo:
+#   Implementar o processo completo de conversão e minimização
+#   de autômatos finitos:
+#
+#     AFNε  →  AFN  →  AFD  →  AFD Total  →  AFD Mínimo
+#
+#   Cada etapa corresponde a um algoritmo clássico apresentado
+#   no livro:
+#     "Linguagens Formais e Autômatos", de Paulo Blauth Menezes.
+#
+# ===============================================================
 
-import json, pprint
+import json
 from pathlib import Path
+import pprint
 
-EPS = 'EPS'  # Constante usada para representar transições epsilon (vazias)
+# ---------------------------------------------------------------
+# Constante usada para representar transições vazias (ε)
+# ---------------------------------------------------------------
+EPS = 'EPS'
 
-# Função para carregar e interpretar um arquivo JSON de autômato
+
+# ===============================================================
+# FUNÇÕES AUXILIARES DE ENTRADA / SAÍDA
+# ===============================================================
+
 def load_json(path):
-    with open(path, 'r', encoding='utf-8') as f:
+    """
+    Carrega um autômato a partir de um arquivo JSON.
+    Converte as transições para o formato interno (tuplas e conjuntos).
+    """
+    with open(path, encoding='utf-8') as f:
         data = json.load(f)
+
     trans = {}
-    # Converte as chaves de transição para tuplas e os valores para conjuntos (se forem listas)
     for k, v in data['transitions'].items():
         q, a = k.strip('()').split(',')
         q, a = q.strip(), a.strip()
-        if isinstance(v, list):
-            trans[(q, a)] = set(v)
-        else:
-            trans[(q, a)] = v
+        trans[(q, a)] = set(v) if isinstance(v, list) else {v}
+
     data['transitions'] = trans
-    data['finals'] = set(data['finals'])  # Converte lista de estados finais para conjunto
+    data['finals'] = set(data['finals'])
     return data
 
-# Função auxiliar para converter todos os conjuntos em listas (para salvar em JSON)
-def convert_sets(obj):
-    if isinstance(obj, set):
-        return sorted(list(obj))
-    elif isinstance(obj, dict):
-        return {k: convert_sets(v) for k, v in obj.items()}
-    elif isinstance(obj, list):
-        return [convert_sets(v) for v in obj]
-    else:
-        return obj
 
-# Função para salvar um autômato em formato JSON
-def save_json(path, automaton):
-    def encode_key(k):
-        return f"({k[0]},{k[1]})"  # Formata a chave da transição como string
-    trans_enc = {}
-    for k, v in automaton['transitions'].items():
-        if isinstance(v, set):
-            trans_enc[encode_key(k)] = sorted(list(v))
-        else:
-            trans_enc[encode_key(k)] = v
-    out = dict(automaton)
-    out['transitions'] = trans_enc
-    out = convert_sets(out)  # Converte todos os conjuntos para listas
+def save_json(path, data):
+    """
+    Salva o autômato em formato JSON legível e padronizado.
+    """
+    trans = {f"({q},{a})": sorted(list(v)) for (q, a), v in data['transitions'].items()}
+    out = dict(data)
+    out['transitions'] = trans
+    out['finals'] = sorted(list(out['finals']))
     Path(path).write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding='utf-8')
 
-# Função para calcular o fechamento epsilon de um conjunto de estados
+
+def show_stage(title, data):
+    """
+    Exibe no terminal as informações de cada etapa de processamento.
+    """
+    print(f"\n{'=' * 70}")
+    print(f"{title}")
+    print('-' * 70)
+    pprint.pp({
+        'states': data['states'],
+        'alphabet': data['alphabet'],
+        'start': data['start'],
+        'finals': data['finals'],
+        'transitions': {str(k): sorted(list(v)) for k, v in data['transitions'].items()}
+    })
+
+
+# ===============================================================
+# ETAPA 1 — REMOVER TRANSIÇÕES ε
+# ===============================================================
+# Algoritmo: Fechamento-ε e construção do AFN equivalente
+# Base teórica: Menezes, Cap. 3, Seção 3.4
+# ("Autômatos com transições em vazio")
+# ===============================================================
+
 def epsilon_closure(states, trans):
-    stack = list(states)
+    """
+    Calcula o fechamento-ε de um conjunto de estados.
+
+    Fechamento-ε(q) = conjunto de estados alcançáveis a partir de q
+    por zero ou mais transições ε.
+    """
     closure = set(states)
+    stack = list(states)
     while stack:
         q = stack.pop()
-        dest = trans.get((q, EPS), set())
-        for p in dest:
+        for p in trans.get((q, EPS), set()):
             if p not in closure:
                 closure.add(p)
                 stack.append(p)
     return closure
 
-# Função para remover transições epsilon de um AFNE
+
 def remove_epsilon(nfa_eps):
+    """
+    Remove transições ε de um AFNε, gerando um AFN equivalente.
+    Implementa o algoritmo clássico descrito no Menezes (Seção 3.4).
+    """
     Q = set(nfa_eps['states'])
-    Sigma = list(nfa_eps['alphabet'])
+    Sigma = [a for a in nfa_eps['alphabet'] if a != EPS]
     trans = nfa_eps['transitions']
     q0 = nfa_eps['start']
     F = set(nfa_eps['finals'])
-    new_trans = {}
+
+    # Calcula o fechamento-ε de cada estado do AFNε
     eps_closures = {q: epsilon_closure({q}, trans) for q in Q}
+    new_trans = {}
     new_F = set()
-    # Atualiza estados finais com base nos fechamentos epsilon
+
+    # Passo 1: redefine os estados finais
     for q in Q:
         if eps_closures[q] & F:
             new_F.add(q)
-    # Constrói novas transições sem epsilon
-    for q in Q:
+
+        # Passo 2: constrói transições sem ε
         for a in Sigma:
             dest = set()
             for p in eps_closures[q]:
-                for t in trans.get((p, a), set()):
-                    dest |= eps_closures.get(t, {t})
-            if dest:
-                new_trans[(q, a)] = dest
+                dest |= trans.get((p, a), set())
+            new_trans[(q, a)] = set()
+            for d in dest:
+                new_trans[(q, a)] |= eps_closures[d]
+
     return {
         'states': sorted(Q),
         'alphabet': Sigma,
         'transitions': new_trans,
         'start': q0,
-        'finals': sorted(new_F)
+        'finals': new_F
     }
 
-# Função para converter um AFN em AFD
+
+# ===============================================================
+# ETAPA 2 — CONVERSÃO AFN → AFD
+# ===============================================================
+# Algoritmo: Construção do Conjunto de Estados (ou Método dos Subconjuntos)
+# Base teórica: Menezes, Cap. 3, Seção 3.5
+# ("Conversão de um AFN em AFD")
+# ===============================================================
+
 def afn_to_dfa(nfa):
+    """
+    Constrói um AFD equivalente ao AFN usando o método dos subconjuntos.
+
+    Cada estado do AFD representa um conjunto de estados do AFN.
+    """
     Sigma = list(nfa['alphabet'])
     trans_n = nfa['transitions']
-    q0 = nfa['start']
     F = set(nfa['finals'])
-    start = frozenset([q0])  # Estado inicial como conjunto
-    dfa_states = []
+    start = frozenset([nfa['start']])
+    unmarked = [start]
+    dfa_states = [start]
+    seen = {start}
     dfa_trans = {}
     dfa_finals = set()
-    unmarked = [start]
-    seen = {start}
-    dfa_states.append(start)
-    # Construção do AFD por subconjuntos
+
+    # Loop principal do algoritmo dos subconjuntos
     while unmarked:
         T = unmarked.pop()
-        if any((s in F) for s in T):
+        if any(s in F for s in T):
             dfa_finals.add(T)
         for a in Sigma:
             U = set()
@@ -117,117 +175,174 @@ def afn_to_dfa(nfa):
                 U |= trans_n.get((t, a), set())
             Uf = frozenset(sorted(U))
             dfa_trans[(T, a)] = Uf
-            if Uf not in seen:
+            if Uf and Uf not in seen:
                 seen.add(Uf)
                 unmarked.append(Uf)
                 dfa_states.append(Uf)
-    # Renomeia os estados para nomes simples (D0, D1, ...)
+
+    # Renomeia os estados para forma legível (D0, D1, ...)
     name_map = {s: f'D{idx}' for idx, s in enumerate(dfa_states)}
-    dfa_named_trans = {(name_map[s], a): name_map[d] for (s, a), d in dfa_trans.items()}
+    trans_named = {(name_map[s], a): name_map.get(dfa_trans[(s, a)], 'd_sink') for (s, a) in dfa_trans}
+
     return {
         'states': list(name_map.values()),
         'alphabet': Sigma,
-        'transitions': dfa_named_trans,
+        'transitions': trans_named,
         'start': name_map[start],
         'finals': [name_map[s] for s in dfa_finals]
     }
 
-# Função para tornar um AFD total, adicionando estado de buraco (d_sink)
+
+# ===============================================================
+# ETAPA 3 — TORNAR O AFD TOTAL
+# ===============================================================
+# Algoritmo: Adição de Estado de Buraco (estado morto)
+# Base teórica: Menezes, Cap. 3, Seção 3.2
+# ("Definição formal de AFD completo")
+# ===============================================================
+
 def make_total(dfa):
+    """
+    Garante que o AFD seja total (completo), adicionando o estado de buraco d_sink.
+    """
     Q = set(dfa['states'])
     Sigma = dfa['alphabet']
     trans = dict(dfa['transitions'])
     sink = 'd_sink'
-    needs = False
-    # Verifica se há transições faltantes
-    for q in list(Q):
+    needs_sink = False
+
+    for q in Q:
         for a in Sigma:
             if (q, a) not in trans:
                 trans[(q, a)] = sink
-                needs = True
-    # Se necessário, adiciona transições do estado de buraco para ele mesmo
-    if needs:
+                needs_sink = True
+
+    if needs_sink:
         for a in Sigma:
             trans[(sink, a)] = sink
         Q.add(sink)
+
     return {
         'states': sorted(Q),
         'alphabet': Sigma,
         'transitions': trans,
         'start': dfa['start'],
-        'finals': dfa['finals']
+        'finals': set(dfa['finals'])
     }
 
-# Função para minimizar um AFD
+
+# ===============================================================
+# ETAPA 4 — MINIMIZAÇÃO DE AFD
+# ===============================================================
+# Algoritmo: Minimização de Hopcroft
+# Base teórica: Menezes, Cap. 4
+# ("Minimização de Autômatos Finitos Determinísticos")
+# ===============================================================
+
 def minimize_dfa(dfa):
+    """
+    Minimiza o AFD usando o algoritmo de Hopcroft.
+
+    Este é um refinamento do método de distinção de estados
+    apresentado no livro de Menezes (Cap. 4).
+    """
     Q = list(dfa['states'])
     Sigma = dfa['alphabet']
     trans = dfa['transitions']
     F = set(dfa['finals'])
-    idx = {q: i for i, q in enumerate(Q)}
-    inv = {i: q for q, i in idx.items()}
-    n = len(Q)
-    marked = [[False] * n for _ in range(n)]
-    # Marca pares de estados distinguíveis (um final e outro não)
-    for i in range(n):
-        for j in range(i + 1, n):
-            if (inv[i] in F) ^ (inv[j] in F):
-                marked[i][j] = True
-    # Algoritmo de união para encontrar classes de equivalência
-    parent = list(range(n))
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-    for i in range(n):
-        for j in range(i + 1, n):
-            if not marked[i][j]:
-                union(i, j)
-    # Agrupa estados equivalentes
-    classes = {}
-    for i in range(n):
-        classes.setdefault(find(i), []).append(inv[i])
-    new_states = {r: f'M{k}' for k, r in enumerate(classes)}
-    old2new = {q: new_states[find(idx[q])] for q in Q}
-    # Reconstrói transições com estados minimizados
+
+    # Partição inicial: finais e não-finais
+    P = [F, set(Q) - F]
+    W = [F.copy(), (set(Q) - F).copy()]
+
+    # Refinamento das classes de equivalência
+    while W:
+        A = W.pop()
+        for c in Sigma:
+            X = {q for q in Q if trans.get((q, c)) in A}
+            for Y in P.copy():
+                inter, diff = X & Y, Y - X
+                if inter and diff:
+                    P.remove(Y)
+                    P += [inter, diff]
+                    if Y in W:
+                        W.remove(Y)
+                        W += [inter, diff]
+                    else:
+                        W += [inter if len(inter) <= len(diff) else diff]
+
+    # Mapeia estados para as novas classes (M0, M1, ...)
+    rep = {}
+    for i, part in enumerate(P):
+        for q in part:
+            rep[q] = f'M{i}'
+    for q in Q:
+        if q not in rep:
+            rep[q] = f'M_extra_{q}'
+
+    # Reconstrói as transições minimizadas
     new_trans = {}
-    for (q, a), dest in trans.items():
-        if isinstance(dest, set):
-            for d in dest:
-                new_trans[(old2new[q], a)] = old2new[d]
-        else:
-            new_trans[(old2new[q], a)] = old2new[dest]
-    new_start = old2new[dfa['start']]
-    new_finals = sorted({old2new[q] for q in dfa['finals']})
+    for q in Q:
+        for a in Sigma:
+            dest = trans.get((q, a))
+            if dest in rep:
+                new_trans[(rep[q], a)] = rep[dest]
+            else:
+                new_trans[(rep[q], a)] = rep[q]
+
+    new_finals = sorted({rep[q] for q in F})
     return {
-        'states': sorted(set(old2new.values())),
+        'states': sorted(set(rep.values())),
         'alphabet': Sigma,
         'transitions': new_trans,
-        'start': new_start,
+        'start': rep[dfa['start']],
         'finals': new_finals
     }
 
-# Função principal que executa o pipeline de processamento dos exemplos
-def run_pipeline():
-    examples = [
-        ("ex1_afne.json", remove_epsilon, "saida_ex1.json"),         # Remove transições epsilon de um AFNE
-        ("ex2_afn.json", afn_to_dfa, "saida_ex2.json"),              # Converte AFN em AFD
-        ("ex3_afd_incompleto.json", make_total, "saida_ex3.json"),  # Torna AFD incompleto em total
-        ("ex4_afd_total.json", minimize_dfa, "saida_ex4.json")       # Minimiza AFD total
-    ]
-    for infile, func, outfile in examples:
-        print(f"\n=== Processando {infile} ===")
-        data = load_json(infile)         # Carrega o autômato do arquivo JSON
-        result = func(data)              # Aplica a função de transformação correspondente
-        save_json(outfile, result)       # Salva o resultado no arquivo de saída
-        print(f"Resultado salvo em {outfile}")
-        pprint.pp(result)                # Exibe o resultado formatado no terminal
 
-# Ponto de entrada do script
+# ===============================================================
+# PIPELINE PRINCIPAL
+# ===============================================================
+
+def run_pipeline(infile='entrada.json'):
+    """
+    Executa o processo completo:
+      AFNε → AFN → AFD → AFD Total → AFD Mínimo
+    """
+    data = load_json(infile)
+    show_stage("AUTÔMATO ORIGINAL (AFNε)", data)
+
+    # 1. Remover transições ε
+    if any(a == EPS for (_, a) in data['transitions'].keys()):
+        print("\nRemovendo transições ε (Algoritmo do Fechamento-ε)...")
+        data = remove_epsilon(data)
+        save_json("saida_1_afn.json", data)
+        show_stage("APÓS REMOVER ε (AFN)", data)
+
+    # 2. Converter AFN → AFD
+    print("\nConvertendo AFN → AFD (Método dos Subconjuntos)...")
+    data = afn_to_dfa(data)
+    save_json("saida_2_afd.json", data)
+    show_stage("APÓS CONVERSÃO PARA AFD", data)
+
+    # 3. Tornar o AFD total
+    print("\nTornando AFD Total (Adição do Estado de Buraco)...")
+    data = make_total(data)
+    save_json("saida_3_total.json", data)
+    show_stage("AFD TOTAL", data)
+
+    # 4. Minimizar o AFD
+    print("\nMinimizando AFD (Algoritmo de Hopcroft)...")
+    data = minimize_dfa(data)
+    save_json("saida_4_minimo.json", data)
+    show_stage("AFD MÍNIMO (FINAL)", data)
+
+    print("\nProcesso concluído com sucesso!")
+    print("Arquivos gerados: saida_1_afn.json → saida_4_minimo.json")
+
+
+# ===============================================================
+# PONTO DE ENTRADA DO PROGRAMA
+# ===============================================================
 if __name__ == "__main__":
     run_pipeline()
