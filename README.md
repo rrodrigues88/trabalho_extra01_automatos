@@ -3,7 +3,7 @@
 ### Universidade Federal do Ceará – Campus Crateús  
 **Disciplina:** Linguagens Formais e Autômatos  
 **Professor:** Rafael Martins Barros  
-**Autores:** Rodolfo Rodrigues 508473 - Hércules Bruno - João Otávio
+**Autores:** Rodolfo Rodrigues 508473 - Hercules Bruno 494692 - João Octávio 500942
 
 ---
 

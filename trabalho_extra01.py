@@ -1,6 +1,6 @@
 # ===============================================================
 # Trabalho Extra 01 – Linguagens Formais e Autômatos (UFC Crateús)
-# Autores: Rodolfo Rodrigues - 
+# Autores: Rodolfo Rodrigues - Hercules Bruno 494692 - João Octávio 500942
 # Professor: Rafael Martins Barros
 #
 # Objetivo:
